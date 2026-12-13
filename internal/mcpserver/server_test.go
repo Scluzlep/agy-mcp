@@ -86,8 +86,8 @@ func TestMCPStreamableHTTPEndpoints(t *testing.T) {
 	})
 	resultMap := toolsRes["result"].(map[string]any)
 	tools := resultMap["tools"].([]any)
-	if len(tools) != 17 {
-		t.Fatalf("expected 17 tools, got %d", len(tools))
+	if len(tools) != 19 {
+		t.Fatalf("expected 19 tools, got %d", len(tools))
 	}
 
 	statusRes := callRPC(map[string]any{

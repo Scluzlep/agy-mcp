@@ -20,6 +20,8 @@ type Config struct {
 
 	AgyBin             string
 	AgyConfigDir       string
+	AgyDesktopDataDir  string
+	AgyCLIDataDir      string
 	AgyProxy           string
 	AgyNoProxy         string
 	DefaultWorkdir     string
@@ -62,6 +64,8 @@ func Load(envFile string) (Config, error) {
 
 		AgyBin:             envOrDefault("AGY_BIN", "agy"),
 		AgyConfigDir:       strings.TrimSpace(os.Getenv("AGY_CONFIG_DIR")),
+		AgyDesktopDataDir:  strings.TrimSpace(os.Getenv("AGY_DESKTOP_DATA_DIR")),
+		AgyCLIDataDir:      strings.TrimSpace(os.Getenv("AGY_CLI_DATA_DIR")),
 		AgyProxy:           strings.TrimSpace(os.Getenv("AGY_PROXY")),
 		AgyNoProxy:         envOrDefault("AGY_NO_PROXY", "localhost,127.0.0.1,::1"),
 		DefaultWorkdir:     strings.TrimSpace(os.Getenv("AGY_DEFAULT_WORKDIR")),

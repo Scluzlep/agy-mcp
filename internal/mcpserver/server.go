@@ -84,6 +84,22 @@ type changelogInput struct {
 	MaxLines int `json:"max_lines,omitempty" jsonschema:"Maximum changelog lines to return (default 200)."`
 }
 
+type desktopConversationsListInput struct {
+	Query     string `json:"query,omitempty" jsonschema:"Optional case-insensitive filter matching conversation ID, title, preview, or workspace URI."`
+	ProjectID string `json:"project_id,omitempty" jsonschema:"Optional Antigravity project ID filter."`
+	Limit     int    `json:"limit,omitempty" jsonschema:"Maximum desktop conversations to return (default 20, max 200)."`
+}
+
+type desktopConversationsListOutput struct {
+	Count         int                           `json:"count"`
+	Conversations []agy.DesktopConversationInfo `json:"conversations"`
+}
+
+type desktopConversationImportInput struct {
+	ConversationID string `json:"conversation_id" jsonschema:"Desktop conversation ID to safely clone into the CLI store for resuming via agy_run."`
+	Overwrite      bool   `json:"overwrite,omitempty" jsonschema:"If true, overwrite an existing CLI clone with the same ID."`
+}
+
 func registerTools(srv *mcp.Server, mgr *agy.Manager, aud *audit.Logger) {
 	readOnly := &mcp.ToolAnnotations{
 		ReadOnlyHint:    true,
@@ -358,6 +374,36 @@ func registerTools(srv *mcp.Server, mgr *agy.Manager, aud *audit.Logger) {
 			return nil, agy.SimpleOutput{}, err
 		}
 		recordAudit(ctx, aud, "agy_plugin_manage", "", "", "", "", false, res.ExitCode, start, in.Action+" "+in.Target, errOrNil(res.Error))
+		return nil, res, nil
+	})
+
+	mcp.AddTool(srv, &mcp.Tool{
+		Name:        "agy_desktop_conversations_list",
+		Description: "Read-only list of saved Antigravity Desktop App conversations (~/.gemini/antigravity/conversation_summaries.db) so you can inspect and clone one into CLI.",
+		Annotations: readOnly,
+	}, func(ctx context.Context, _ *mcp.CallToolRequest, in desktopConversationsListInput) (*mcp.CallToolResult, desktopConversationsListOutput, error) {
+		start := time.Now()
+		list, err := mgr.ListDesktopConversations(ctx, in.Query, in.ProjectID, in.Limit)
+		if err != nil {
+			recordAudit(ctx, aud, "agy_desktop_conversations_list", "", "", in.ProjectID, "", false, 1, start, "failed", err)
+			return nil, desktopConversationsListOutput{}, err
+		}
+		recordAudit(ctx, aud, "agy_desktop_conversations_list", "", "", in.ProjectID, "", false, 0, start, fmt.Sprintf("count=%d query=%q", len(list), in.Query), nil)
+		return nil, desktopConversationsListOutput{Count: len(list), Conversations: list}, nil
+	})
+
+	mcp.AddTool(srv, &mcp.Tool{
+		Name:        "agy_desktop_conversation_import",
+		Description: "Safely clone a Desktop App conversation (.db + brain artifacts + summary row) into the CLI store without locking or modifying the Desktop database, ready to resume via agy_run(conversation_id=...).",
+		Annotations: destructive,
+	}, func(ctx context.Context, _ *mcp.CallToolRequest, in desktopConversationImportInput) (*mcp.CallToolResult, agy.ImportResult, error) {
+		start := time.Now()
+		res, err := mgr.ImportDesktopConversation(ctx, in.ConversationID, in.Overwrite)
+		if err != nil {
+			recordAudit(ctx, aud, "agy_desktop_conversation_import", in.ConversationID, "", "", "", false, 1, start, "failed", err)
+			return nil, agy.ImportResult{}, err
+		}
+		recordAudit(ctx, aud, "agy_desktop_conversation_import", res.ConversationID, "", res.ProjectID, "", false, 0, start, fmt.Sprintf("cloned brain_files=%d", res.BrainFilesCopied), nil)
 		return nil, res, nil
 	})
 }
