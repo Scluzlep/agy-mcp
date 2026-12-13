@@ -1,0 +1,20 @@
+# Secrets and local runtime state
+.env
+.env.*
+!.env.example
+*.local.*
+*.jsonl
+
+# Build outputs (anchored at repo root so cmd/agy-mcp is never ignored)
+dist/
+bin/
+/agy-mcp
+/agy-mcp.exe
+*.out
+*.test
+
+# OS / IDE
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
