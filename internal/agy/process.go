@@ -312,6 +312,8 @@ func (m *Manager) runSimple(ctx context.Context, bin, dir string, timeout time.D
 	if dir != "" {
 		cmd.Dir = dir
 	}
+	hideWindow(cmd)
+	m.applyProxyEnv(cmd)
 
 	maxBytes := m.cfg.MaxOutputBytes
 	if maxBytes <= 0 {
@@ -353,7 +355,9 @@ func listAgyProcesses(ctx context.Context) ([]ProcessInfo, error) {
 
 	if runtime.GOOS == "windows" {
 		psCmd := `$ErrorActionPreference='SilentlyContinue'; $items = @(Get-CimInstance Win32_Process | Where-Object { $_.Name -match '^agy(\.exe)?$' } | Select-Object @{N='pid';E={[int]$_.ProcessId}}, @{N='name';E={$_.Name}}, @{N='command_line';E={$_.CommandLine}}); if ($items.Count -eq 0) { '[]' } else { $items | ConvertTo-Json -Compress }`
-		out, err := exec.CommandContext(runCtx, "powershell", "-NoProfile", "-NonInteractive", "-Command", psCmd).Output()
+		cmd := exec.CommandContext(runCtx, "powershell", "-NoProfile", "-NonInteractive", "-Command", psCmd)
+		hideWindow(cmd)
+		out, err := cmd.Output()
 		if err != nil {
 			return nil, err
 		}
@@ -411,7 +415,9 @@ func killProcessTree(pid int) error {
 		return fmt.Errorf("invalid pid %d", pid)
 	}
 	if runtime.GOOS == "windows" {
-		out, err := exec.Command("taskkill.exe", "/PID", strconv.Itoa(pid), "/T", "/F").CombinedOutput()
+		cmd := exec.Command("taskkill.exe", "/PID", strconv.Itoa(pid), "/T", "/F")
+		hideWindow(cmd)
+		out, err := cmd.CombinedOutput()
 		if err != nil {
 			return fmt.Errorf("taskkill %d: %w (%s)", pid, err, strings.TrimSpace(string(out)))
 		}

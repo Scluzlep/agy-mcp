@@ -366,6 +366,8 @@ func (m *Manager) Start(ctx context.Context, actor string, req RunRequest) (Task
 
 	cmd := m.execCmd(taskCtx, bin, args)
 	cmd.Dir = workdir
+	hideWindow(cmd)
+	m.applyProxyEnv(cmd)
 
 	maxBytes := m.cfg.MaxOutputBytes
 	if maxBytes <= 0 {
@@ -601,6 +603,70 @@ func (m *Manager) snapshot(mt *managedTask) TaskStatus {
 		}
 	}
 	return s
+}
+
+func (m *Manager) applyProxyEnv(cmd *exec.Cmd) {
+	proxy := strings.TrimSpace(m.cfg.AgyProxy)
+	if proxy == "" || cmd == nil {
+		return
+	}
+	noProxy := strings.TrimSpace(m.cfg.AgyNoProxy)
+	if noProxy == "" {
+		noProxy = "localhost,127.0.0.1,::1"
+	}
+	base := cmd.Env
+	if len(base) == 0 {
+		base = os.Environ()
+	}
+	overrides := map[string]string{
+		"HTTP_PROXY":  proxy,
+		"HTTPS_PROXY": proxy,
+		"ALL_PROXY":   proxy,
+		"NO_PROXY":    noProxy,
+		"http_proxy":  proxy,
+		"https_proxy": proxy,
+		"all_proxy":   proxy,
+		"no_proxy":    noProxy,
+	}
+	cmd.Env = mergeEnv(base, overrides)
+}
+
+func mergeEnv(base []string, overrides map[string]string) []string {
+	out := make([]string, 0, len(base)+len(overrides))
+	for _, entry := range base {
+		k, _, ok := strings.Cut(entry, "=")
+		if ok {
+			if _, drop := overrides[k]; drop {
+				continue
+			}
+			// On Windows, env keys are case-insensitive; prevent duplicate mixed-case keys.
+			if runtime.GOOS == "windows" {
+				matched := false
+				for okKey := range overrides {
+					if strings.EqualFold(k, okKey) {
+						matched = true
+						break
+					}
+				}
+				if matched {
+					continue
+				}
+			}
+		}
+		out = append(out, entry)
+	}
+	keys := make([]string, 0, len(overrides))
+	for k := range overrides {
+		if runtime.GOOS == "windows" && k != strings.ToUpper(k) {
+			continue
+		}
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	for _, k := range keys {
+		out = append(out, k+"="+overrides[k])
+	}
+	return out
 }
 
 func isPathWithin(target, root string) bool {

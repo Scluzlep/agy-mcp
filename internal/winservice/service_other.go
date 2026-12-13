@@ -30,6 +30,9 @@ type ServiceStatus struct {
 
 var errWindowsOnly = fmt.Errorf("Windows service/task management is only supported on Windows; use systemd or launchd on this OS")
 
+// HideConsole is a no-op on non-Windows platforms.
+func HideConsole() {}
+
 // IsWindowsService reports false on non-Windows platforms.
 func IsWindowsService() (bool, error) {
 	return false, nil

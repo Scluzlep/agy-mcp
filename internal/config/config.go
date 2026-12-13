@@ -19,6 +19,8 @@ type Config struct {
 	MCPBearerToken           string
 
 	AgyBin             string
+	AgyProxy           string
+	AgyNoProxy         string
 	DefaultWorkdir     string
 	AllowedDirs        []string
 	AllowTurbo         bool
@@ -58,6 +60,8 @@ func Load(envFile string) (Config, error) {
 		MCPBearerToken:           strings.TrimSpace(os.Getenv("MCP_BEARER_TOKEN")),
 
 		AgyBin:             envOrDefault("AGY_BIN", "agy"),
+		AgyProxy:           strings.TrimSpace(os.Getenv("AGY_PROXY")),
+		AgyNoProxy:         envOrDefault("AGY_NO_PROXY", "localhost,127.0.0.1,::1"),
 		DefaultWorkdir:     strings.TrimSpace(os.Getenv("AGY_DEFAULT_WORKDIR")),
 		AllowedDirs:        parseAllowedDirs(os.Getenv("AGY_ALLOWED_DIRS")),
 		AllowTurbo:         envBool("AGY_ALLOW_TURBO", true),

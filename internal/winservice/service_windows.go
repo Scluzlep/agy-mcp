@@ -12,9 +12,20 @@ import (
 	"strings"
 	"time"
 
+	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/svc"
 	"golang.org/x/sys/windows/svc/mgr"
 )
+
+var (
+	kernel32DLL   = windows.NewLazySystemDLL("kernel32.dll")
+	procFreeCon   = kernel32DLL.NewProc("FreeConsole")
+)
+
+// HideConsole detaches the process from any allocated Windows console window.
+func HideConsole() {
+	_, _, _ = procFreeCon.Call()
+}
 
 // InstallOptions configures Windows Service or Task Scheduler registration.
 type InstallOptions struct {
@@ -369,7 +380,7 @@ func InstallScheduledTask(opts InstallOptions) (string, error) {
 		return "", fmt.Errorf("abs executable path: %w", err)
 	}
 
-	taskCmd := fmt.Sprintf(`"%s"`, exePath)
+	taskCmd := fmt.Sprintf(`conhost.exe --headless "%s" --hide-console`, exePath)
 	if opts.EnvFile != "" {
 		absEnv, err := filepath.Abs(opts.EnvFile)
 		if err != nil {
@@ -388,6 +399,15 @@ func InstallScheduledTask(opts InstallOptions) (string, error) {
 	out, err := exec.Command("schtasks.exe", args...).CombinedOutput()
 	if err != nil {
 		return string(out), fmt.Errorf("schtasks /Create failed: %w (%s)", err, strings.TrimSpace(string(out)))
+	}
+
+	// Remove default 72h execution limit, allow running on battery, and enable restart on failure.
+	psCmd := fmt.Sprintf(
+		`$s = New-ScheduledTaskSettingsSet -ExecutionTimeLimit (New-TimeSpan -Seconds 0) -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1); Set-ScheduledTask -TaskName '%s' -Settings $s`,
+		strings.ReplaceAll(opts.Name, "'", "''"),
+	)
+	if psOut, psErr := exec.Command("powershell", "-NoProfile", "-NonInteractive", "-Command", psCmd).CombinedOutput(); psErr != nil {
+		return fmt.Sprintf("%s (warning: failed to update task settings: %v %s)", strings.TrimSpace(string(out)), psErr, strings.TrimSpace(string(psOut))), nil
 	}
 	return strings.TrimSpace(string(out)), nil
 }

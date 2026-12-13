@@ -76,11 +76,13 @@ Run these commands from an **elevated (Administrator) PowerShell**:
 ### Option B: Elevated Windows Task (`task --highest`, Recommended for User Keyring + Admin)
 
 ```powershell
-# Runs at user logon with Highest (Administrator) privileges in your user session
+# Runs headlessly (no console window) at user logon with Highest (Administrator) privileges in your user session
 .\agy-mcp.exe task install --highest --env-file C:\path\to\agy-mcp\.env
 .\agy-mcp.exe task start
 .\agy-mcp.exe task status
 ```
+
+To route `agy` CLI traffic through a local HTTP proxy, set `AGY_PROXY=http://127.0.0.1:<port>` (and optionally `AGY_NO_PROXY`) in `.env`.
 
 ## Cloudflare Tunnel + Zero Trust Access Setup
 

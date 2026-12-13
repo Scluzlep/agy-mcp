@@ -144,3 +144,26 @@ func TestHybridSyncAsyncAndCancel(t *testing.T) {
 		t.Fatalf("expected status canceled, got %q", canceled.Status)
 	}
 }
+
+func TestApplyProxyEnv(t *testing.T) {
+	mgr := NewManager(context.Background(), config.Config{
+		AgyProxy:   "http://127.0.0.1:7897",
+		AgyNoProxy: "localhost,127.0.0.1",
+	})
+	cmd := exec.Command("echo", "ok")
+	mgr.applyProxyEnv(cmd)
+
+	foundHTTPS := false
+	foundNoProxy := false
+	for _, entry := range cmd.Env {
+		if entry == "HTTPS_PROXY=http://127.0.0.1:7897" {
+			foundHTTPS = true
+		}
+		if entry == "NO_PROXY=localhost,127.0.0.1" {
+			foundNoProxy = true
+		}
+	}
+	if !foundHTTPS || !foundNoProxy {
+		t.Fatalf("expected HTTPS_PROXY and NO_PROXY in cmd.Env, got: %v", cmd.Env)
+	}
+}

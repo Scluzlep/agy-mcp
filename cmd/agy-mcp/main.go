@@ -43,12 +43,17 @@ func main() {
 
 	envFile := flag.String("env-file", "", "Optional path to .env file")
 	serviceName := flag.String("service-name", "AgyMCP", "Windows service name when running under SCM")
+	hideConsole := flag.Bool("hide-console", false, "Detach console window on Windows")
 	showVersion := flag.Bool("version", false, "Print version and exit")
 	flag.Parse()
 
 	if *showVersion {
 		fmt.Println(version)
 		return
+	}
+
+	if *hideConsole {
+		winservice.HideConsole()
 	}
 
 	isWinSvc, err := winservice.IsWindowsService()
