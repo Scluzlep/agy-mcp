@@ -57,7 +57,31 @@ type taskCancelInput struct {
 
 type conversationsListInput struct {
 	Workdir string `json:"workdir,omitempty" jsonschema:"Optional workspace directory to scope listed conversations."`
-	Project string `json:"project,omitempty" jsonschema:"Optional Antigravity project ID or name."`
+	Limit   int    `json:"limit,omitempty" jsonschema:"Maximum conversations to show (default 20, max 500)."`
+	Sort    string `json:"sort,omitempty" jsonschema:"Sort order: age or size."`
+}
+
+type projectsListInput struct {
+	Query string `json:"query,omitempty" jsonschema:"Optional case-insensitive filter matching project ID, name, or folder path."`
+}
+
+type projectsListOutput struct {
+	Count    int               `json:"count"`
+	Projects []agy.ProjectInfo `json:"projects"`
+}
+
+type workspaceListInput struct {
+	Dir string `json:"dir,omitempty" jsonschema:"Optional root directory to browse (defaults to AGY_DEFAULT_WORKDIR or first AGY_ALLOWED_DIRS)."`
+}
+
+type workspaceListOutput struct {
+	Root        string               `json:"root"`
+	Count       int                  `json:"count"`
+	Directories []agy.WorkspaceEntry `json:"directories"`
+}
+
+type changelogInput struct {
+	MaxLines int `json:"max_lines,omitempty" jsonschema:"Maximum changelog lines to return (default 200)."`
 }
 
 func registerTools(srv *mcp.Server, mgr *agy.Manager, aud *audit.Logger) {
@@ -105,8 +129,98 @@ func registerTools(srv *mcp.Server, mgr *agy.Manager, aud *audit.Logger) {
 	})
 
 	mcp.AddTool(srv, &mcp.Tool{
+		Name:        "agy_usage",
+		Description: "Query current account quota remaining and reset times (Gemini and Claude/GPT buckets) via `agy usage --json`.",
+		Annotations: readOnly,
+	}, func(ctx context.Context, _ *mcp.CallToolRequest, _ emptyInput) (*mcp.CallToolResult, agy.UsageOutput, error) {
+		start := time.Now()
+		res, err := mgr.Usage(ctx)
+		if err != nil {
+			recordAudit(ctx, aud, "agy_usage", "", "", "", "", false, 1, start, "failed", err)
+			return nil, agy.UsageOutput{}, err
+		}
+		recordAudit(ctx, aud, "agy_usage", "", "", "", "", false, res.ExitCode, start, "queried", errOrNil(res.Error))
+		return nil, res, nil
+	})
+
+	mcp.AddTool(srv, &mcp.Tool{
+		Name:        "agy_update",
+		Description: "Update the installed agy CLI binary to the latest version via `agy update`.",
+		Annotations: destructive,
+	}, func(ctx context.Context, _ *mcp.CallToolRequest, _ emptyInput) (*mcp.CallToolResult, agy.UpdateOutput, error) {
+		start := time.Now()
+		res, err := mgr.UpdateCLI(ctx)
+		if err != nil {
+			recordAudit(ctx, aud, "agy_update", "", "", "", "", false, 1, start, "failed", err)
+			return nil, agy.UpdateOutput{}, err
+		}
+		recordAudit(ctx, aud, "agy_update", "", "", "", "", false, res.ExitCode, start, fmt.Sprintf("%s -> %s", res.VersionBefore, res.VersionAfter), errOrNil(res.Error))
+		return nil, res, nil
+	})
+
+	mcp.AddTool(srv, &mcp.Tool{
+		Name:        "agy_changelog",
+		Description: "Read Antigravity CLI changelog and release notes via `agy changelog`.",
+		Annotations: readOnly,
+	}, func(ctx context.Context, _ *mcp.CallToolRequest, in changelogInput) (*mcp.CallToolResult, agy.SimpleOutput, error) {
+		start := time.Now()
+		res, err := mgr.Changelog(ctx, in.MaxLines)
+		if err != nil {
+			recordAudit(ctx, aud, "agy_changelog", "", "", "", "", false, 1, start, "failed", err)
+			return nil, agy.SimpleOutput{}, err
+		}
+		recordAudit(ctx, aud, "agy_changelog", "", "", "", "", false, res.ExitCode, start, "fetched", errOrNil(res.Error))
+		return nil, res, nil
+	})
+
+	mcp.AddTool(srv, &mcp.Tool{
+		Name:        "agy_projects_list",
+		Description: "List Antigravity Projects stored in local config (~/.gemini/config/projects/*.json), including ID, name, and bound folder paths.",
+		Annotations: readOnly,
+	}, func(ctx context.Context, _ *mcp.CallToolRequest, in projectsListInput) (*mcp.CallToolResult, projectsListOutput, error) {
+		start := time.Now()
+		list, err := mgr.ListProjects(in.Query)
+		if err != nil {
+			recordAudit(ctx, aud, "agy_projects_list", "", "", "", "", false, 1, start, "failed", err)
+			return nil, projectsListOutput{}, err
+		}
+		recordAudit(ctx, aud, "agy_projects_list", "", "", "", "", false, 0, start, fmt.Sprintf("count=%d query=%q", len(list), in.Query), nil)
+		return nil, projectsListOutput{Count: len(list), Projects: list}, nil
+	})
+
+	mcp.AddTool(srv, &mcp.Tool{
+		Name:        "agy_project_create",
+		Description: "Create and register a new Antigravity Project in local config with bound workspace folder(s).",
+		Annotations: destructive,
+	}, func(ctx context.Context, _ *mcp.CallToolRequest, in agy.CreateProjectRequest) (*mcp.CallToolResult, agy.ProjectInfo, error) {
+		start := time.Now()
+		proj, err := mgr.CreateProject(in)
+		if err != nil {
+			recordAudit(ctx, aud, "agy_project_create", "", "", in.Name, "", false, 1, start, "failed", err)
+			return nil, agy.ProjectInfo{}, err
+		}
+		recordAudit(ctx, aud, "agy_project_create", "", strings.Join(proj.Folders, ";"), proj.Name, "", false, 0, start, "created id="+proj.ID, nil)
+		return nil, proj, nil
+	})
+
+	mcp.AddTool(srv, &mcp.Tool{
+		Name:        "agy_workspace_list",
+		Description: "List project subdirectories inside a workspace root (marking Git repositories).",
+		Annotations: readOnly,
+	}, func(ctx context.Context, _ *mcp.CallToolRequest, in workspaceListInput) (*mcp.CallToolResult, workspaceListOutput, error) {
+		start := time.Now()
+		root, dirs, err := mgr.ListWorkspaces(in.Dir)
+		if err != nil {
+			recordAudit(ctx, aud, "agy_workspace_list", "", in.Dir, "", "", false, 1, start, "failed", err)
+			return nil, workspaceListOutput{}, err
+		}
+		recordAudit(ctx, aud, "agy_workspace_list", "", root, "", "", false, 0, start, fmt.Sprintf("count=%d", len(dirs)), nil)
+		return nil, workspaceListOutput{Root: root, Count: len(dirs), Directories: dirs}, nil
+	})
+
+	mcp.AddTool(srv, &mcp.Tool{
 		Name:        "agy_run",
-		Description: "Run a non-interactive Antigravity CLI task (agy -p) with optional execution mode (plan/accept-edits/auto), optional turbo (--dangerously-skip-permissions), project/conversation routing, and hybrid sync/async return.",
+		Description: "Run a non-interactive Antigravity CLI task (agy -p) with optional mode (plan/accept-edits/auto), optional turbo (--dangerously-skip-permissions), project/new_project/remote_agent/sandbox/json_schema/conversation routing, and hybrid sync/async return.",
 		Annotations: destructive,
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in agy.RunRequest) (*mcp.CallToolResult, agy.TaskStatus, error) {
 		start := time.Now()
@@ -159,16 +273,31 @@ func registerTools(srv *mcp.Server, mgr *agy.Manager, aud *audit.Logger) {
 
 	mcp.AddTool(srv, &mcp.Tool{
 		Name:        "agy_conversations_list",
-		Description: "List saved Antigravity conversations scoped to a workspace or project.",
+		Description: "List saved Antigravity conversations in a workspace directory (`agy conversations list --limit --sort`).",
 		Annotations: readOnly,
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in conversationsListInput) (*mcp.CallToolResult, agy.SimpleOutput, error) {
 		start := time.Now()
-		res, err := mgr.ListConversations(ctx, in.Workdir, in.Project)
+		res, err := mgr.ListConversations(ctx, in.Workdir, in.Limit, in.Sort)
 		if err != nil {
-			recordAudit(ctx, aud, "agy_conversations_list", "", in.Workdir, in.Project, "", false, 1, start, "failed", err)
+			recordAudit(ctx, aud, "agy_conversations_list", "", in.Workdir, "", "", false, 1, start, "failed", err)
 			return nil, agy.SimpleOutput{}, err
 		}
-		recordAudit(ctx, aud, "agy_conversations_list", "", in.Workdir, in.Project, "", false, res.ExitCode, start, "listed", errOrNil(res.Error))
+		recordAudit(ctx, aud, "agy_conversations_list", "", in.Workdir, "", "", false, res.ExitCode, start, "listed", errOrNil(res.Error))
+		return nil, res, nil
+	})
+
+	mcp.AddTool(srv, &mcp.Tool{
+		Name:        "agy_conversations_maintain",
+		Description: "Clean old/large conversations (`clean`) or compact idle conversations (`compact`) via `agy conversations` (supports dry_run).",
+		Annotations: destructive,
+	}, func(ctx context.Context, _ *mcp.CallToolRequest, in agy.ConversationMaintainRequest) (*mcp.CallToolResult, agy.SimpleOutput, error) {
+		start := time.Now()
+		res, err := mgr.MaintainConversations(ctx, in)
+		if err != nil {
+			recordAudit(ctx, aud, "agy_conversations_maintain", "", in.Workdir, "", "", false, 1, start, in.Action, err)
+			return nil, agy.SimpleOutput{}, err
+		}
+		recordAudit(ctx, aud, "agy_conversations_maintain", "", in.Workdir, "", "", false, res.ExitCode, start, fmt.Sprintf("%s dry_run=%v", in.Action, in.DryRun), errOrNil(res.Error))
 		return nil, res, nil
 	})
 
@@ -199,6 +328,36 @@ func registerTools(srv *mcp.Server, mgr *agy.Manager, aud *audit.Logger) {
 			return nil, agy.SimpleOutput{}, err
 		}
 		recordAudit(ctx, aud, "agy_agents_list", "", "", "", "", false, res.ExitCode, start, "listed", errOrNil(res.Error))
+		return nil, res, nil
+	})
+
+	mcp.AddTool(srv, &mcp.Tool{
+		Name:        "agy_mcp_manage",
+		Description: "List, add, remove, enable, or disable MCP servers configured inside agy CLI (`agy mcp`).",
+		Annotations: destructive,
+	}, func(ctx context.Context, _ *mcp.CallToolRequest, in agy.MCPManageRequest) (*mcp.CallToolResult, agy.SimpleOutput, error) {
+		start := time.Now()
+		res, err := mgr.ManageMCP(ctx, in)
+		if err != nil {
+			recordAudit(ctx, aud, "agy_mcp_manage", "", "", "", "", false, 1, start, in.Action+" "+in.Name, err)
+			return nil, agy.SimpleOutput{}, err
+		}
+		recordAudit(ctx, aud, "agy_mcp_manage", "", "", "", "", false, res.ExitCode, start, in.Action+" "+in.Name, errOrNil(res.Error))
+		return nil, res, nil
+	})
+
+	mcp.AddTool(srv, &mcp.Tool{
+		Name:        "agy_plugin_manage",
+		Description: "List, install, uninstall, enable, or disable plugins inside agy CLI (`agy plugin`).",
+		Annotations: destructive,
+	}, func(ctx context.Context, _ *mcp.CallToolRequest, in agy.PluginManageRequest) (*mcp.CallToolResult, agy.SimpleOutput, error) {
+		start := time.Now()
+		res, err := mgr.ManagePlugin(ctx, in)
+		if err != nil {
+			recordAudit(ctx, aud, "agy_plugin_manage", "", "", "", "", false, 1, start, in.Action+" "+in.Target, err)
+			return nil, agy.SimpleOutput{}, err
+		}
+		recordAudit(ctx, aud, "agy_plugin_manage", "", "", "", "", false, res.ExitCode, start, in.Action+" "+in.Target, errOrNil(res.Error))
 		return nil, res, nil
 	})
 }

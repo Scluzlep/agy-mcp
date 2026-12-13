@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/Scluzlep/agy-mcp/internal/agy"
@@ -15,7 +17,23 @@ import (
 )
 
 func TestMCPStreamableHTTPEndpoints(t *testing.T) {
-	cfg := config.Config{AllowTurbo: true}
+	tmpDir := t.TempDir()
+	wsDir := filepath.Join(tmpDir, "ws")
+	projSub := filepath.Join(wsDir, "sample-project")
+	cfgDir := filepath.Join(tmpDir, "cfg")
+	if err := os.MkdirAll(projSub, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(cfgDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	cfg := config.Config{
+		AllowTurbo:     true,
+		AgyConfigDir:   cfgDir,
+		DefaultWorkdir: wsDir,
+		AllowedDirs:    []string{wsDir},
+	}
 	mgr := agy.NewManager(context.Background(), cfg)
 	aud, _ := audit.NewLogger("")
 
@@ -68,8 +86,8 @@ func TestMCPStreamableHTTPEndpoints(t *testing.T) {
 	})
 	resultMap := toolsRes["result"].(map[string]any)
 	tools := resultMap["tools"].([]any)
-	if len(tools) != 8 {
-		t.Fatalf("expected 8 tools, got %d", len(tools))
+	if len(tools) != 17 {
+		t.Fatalf("expected 17 tools, got %d", len(tools))
 	}
 
 	statusRes := callRPC(map[string]any{
@@ -83,5 +101,49 @@ func TestMCPStreamableHTTPEndpoints(t *testing.T) {
 	})
 	if statusRes["error"] != nil {
 		t.Fatalf("agy_task_status error: %v", statusRes["error"])
+	}
+
+	wsRes := callRPC(map[string]any{
+		"jsonrpc": "2.0",
+		"id":      4,
+		"method":  "tools/call",
+		"params": map[string]any{
+			"name":      "agy_workspace_list",
+			"arguments": map[string]any{},
+		},
+	})
+	wsStructured := wsRes["result"].(map[string]any)["structuredContent"].(map[string]any)
+	if int(wsStructured["count"].(float64)) != 1 {
+		t.Fatalf("expected 1 workspace dir, got %v", wsStructured["count"])
+	}
+
+	createProjRes := callRPC(map[string]any{
+		"jsonrpc": "2.0",
+		"id":      5,
+		"method":  "tools/call",
+		"params": map[string]any{
+			"name": "agy_project_create",
+			"arguments": map[string]any{
+				"name":    "sample-project",
+				"folders": []string{projSub},
+			},
+		},
+	})
+	if createProjRes["error"] != nil {
+		t.Fatalf("agy_project_create error: %v", createProjRes["error"])
+	}
+
+	listProjRes := callRPC(map[string]any{
+		"jsonrpc": "2.0",
+		"id":      6,
+		"method":  "tools/call",
+		"params": map[string]any{
+			"name":      "agy_projects_list",
+			"arguments": map[string]any{},
+		},
+	})
+	projStructured := listProjRes["result"].(map[string]any)["structuredContent"].(map[string]any)
+	if int(projStructured["count"].(float64)) != 1 {
+		t.Fatalf("expected 1 project, got %v", projStructured["count"])
 	}
 }

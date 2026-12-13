@@ -45,6 +45,7 @@ type pageData struct {
 	AuthSummary string
 	Actor       string
 	Status      agy.CLIConfigSummary
+	Projects    []agy.ProjectInfo
 	Tasks       []agy.TaskStatus
 	Notice      string
 	ErrorMsg    string
@@ -56,6 +57,7 @@ type pageData struct {
 func (h *Handler) handleHome(w http.ResponseWriter, r *http.Request) {
 	id, _ := auth.IdentityFromContext(r.Context())
 	status := h.mgr.CLIStatus(r.Context())
+	projects, _ := h.mgr.ListProjects("")
 	tasks := h.mgr.ListTasks()
 
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
@@ -65,6 +67,7 @@ func (h *Handler) handleHome(w http.ResponseWriter, r *http.Request) {
 		AuthSummary: h.auth.AuthSummary(),
 		Actor:       id.Actor(),
 		Status:      status,
+		Projects:    projects,
 		Tasks:       tasks,
 		Notice:      strings.TrimSpace(r.URL.Query().Get("notice")),
 		ErrorMsg:    strings.TrimSpace(r.URL.Query().Get("error")),
@@ -124,11 +127,13 @@ func (h *Handler) handleTaskRun(w http.ResponseWriter, r *http.Request) {
 	id, _ := auth.IdentityFromContext(r.Context())
 	turbo := r.FormValue("turbo") == "true" || r.FormValue("turbo") == "on"
 	async := r.FormValue("async") == "true" || r.FormValue("async") == "on"
+	newProj := r.FormValue("new_project") == "true" || r.FormValue("new_project") == "on"
 	syncWait := 15
 	req := agy.RunRequest{
 		Prompt:      strings.TrimSpace(r.FormValue("prompt")),
 		Workdir:     strings.TrimSpace(r.FormValue("workdir")),
 		Project:     strings.TrimSpace(r.FormValue("project")),
+		NewProject:  newProj,
 		Mode:        strings.TrimSpace(r.FormValue("mode")),
 		Model:       strings.TrimSpace(r.FormValue("model")),
 		Turbo:       turbo,
@@ -250,6 +255,7 @@ var uiTmpl = template.Must(template.New("ui").Parse(`<!doctype html>
       <span class="badge">remote-control: {{.Status.RemoteControlStatus}}</span>
       <span class="badge">running procs: {{len .Status.RunningProcesses}}</span>
       <span class="badge">active tasks: {{.Status.ActiveManagedTasks}}</span>
+      <span class="badge">projects: {{len .Projects}}</span>
       {{if .AllowTurbo}}<span class="badge warn">turbo: allowed</span>{{else}}<span class="badge">turbo: disabled</span>{{end}}
     </div>
     <div class="meta" style="margin-bottom:12px;">
@@ -338,6 +344,9 @@ var uiTmpl = template.Must(template.New("ui").Parse(`<!doctype html>
         <label style="display:flex;align-items:center;gap:6px;margin:0;color:var(--text);">
           <input type="checkbox" name="async" value="true" style="width:auto;" checked> Run in background (async)
         </label>
+        <label style="display:flex;align-items:center;gap:6px;margin:0;color:var(--text);">
+          <input type="checkbox" name="new_project" value="true" style="width:auto;"> New Project (--new-project)
+        </label>
         {{if .AllowTurbo}}
         <label style="display:flex;align-items:center;gap:6px;margin:0;color:var(--warn);">
           <input type="checkbox" name="turbo" value="true" style="width:auto;"> Turbo (--dangerously-skip-permissions)
@@ -347,6 +356,26 @@ var uiTmpl = template.Must(template.New("ui").Parse(`<!doctype html>
       </div>
     </form>
   </div>
+
+  {{if .Projects}}
+  <div class="card">
+    <details>
+      <summary style="cursor:pointer;font-weight:600;font-size:15px;">Saved Antigravity Projects ({{len .Projects}})</summary>
+      <table style="margin-top:10px;">
+        <thead><tr><th>Name</th><th>Project ID</th><th>Folders</th></tr></thead>
+        <tbody>
+          {{range .Projects}}
+          <tr>
+            <td><strong>{{.Name}}</strong></td>
+            <td><code>{{.ID}}</code></td>
+            <td>{{range .Folders}}<code>{{.}}</code><br>{{end}}</td>
+          </tr>
+          {{end}}
+        </tbody>
+      </table>
+    </details>
+  </div>
+  {{end}}
 
   <div class="card">
     <h2 style="margin-top:0;font-size:16px;">Managed Tasks ({{len .Tasks}})</h2>

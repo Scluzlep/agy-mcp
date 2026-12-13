@@ -23,12 +23,21 @@ A lightweight, single-binary **Go** MCP server and web console that exposes the 
 | :--- | :--- | :--- |
 | `agy_cli_status` | Read-only | Check `agy` binary, version, `remote-control` daemon status, running `agy` processes, and active tasks |
 | `agy_cli_control` | Mutating | `status`, `start`, `stop`, or `restart` on `remote-control`, `tasks`, `all`, or a specific `agy` `pid` |
-| `agy_run` | Mutating | Run `agy -p` with optional `workdir`, `project`, `conversation_id`, `model`, `effort`, `mode`, `turbo`, and `sync_wait_sec`/`async` |
+| `agy_usage` | Read-only | Check account quota remaining and reset times (`agy usage --json`) |
+| `agy_update` | Mutating | Update the installed `agy` CLI binary (`agy update`) |
+| `agy_changelog` | Read-only | Read Antigravity CLI release notes (`agy changelog`) |
+| `agy_projects_list` | Read-only | List saved Antigravity Projects (`~/.gemini/config/projects/*.json`) |
+| `agy_project_create` | Mutating | Create and register a new Antigravity Project with bound folder(s) |
+| `agy_workspace_list` | Read-only | Browse subdirectories inside a workspace root |
+| `agy_run` | Mutating | Run `agy -p` (`mode`, `turbo`, `project`, `new_project`, `remote_agent`, `sandbox`, `json_schema`, `disable_slash_commands`, `sync_wait_sec`/`async`) |
 | `agy_task_status` | Read-only | Query a specific `task_id` or list recent managed tasks |
 | `agy_task_cancel` | Mutating | Cancel a running `agy_run` task and terminate its process tree |
-| `agy_conversations_list` | Read-only | List saved conversations (`agy conversations list`) |
+| `agy_conversations_list` | Read-only | List saved conversations (`agy conversations list --limit --sort`) |
+| `agy_conversations_maintain` | Mutating | Clean old/large conversations or compact idle conversations (`--dry-run` supported) |
 | `agy_models_list` | Read-only | List available models (`agy models`) |
 | `agy_agents_list` | Read-only | List custom agents (`agy agents`) |
+| `agy_mcp_manage` | Mutating | List, add, remove, enable, or disable MCP servers in `agy` (`agy mcp`) |
+| `agy_plugin_manage` | Mutating | List, install, uninstall, enable, or disable plugins in `agy` (`agy plugin`) |
 
 ## Installation
 

@@ -19,12 +19,17 @@ func TestBuildRunArgsAndTurboGate(t *testing.T) {
 	})
 
 	args, mode, err := mgr.BuildRunArgs(RunRequest{
-		Prompt:       "Inspect repo",
-		Project:      "demo-proj",
-		Model:        "gemini-4-neon-medium",
-		Effort:       "medium",
-		ContinueLast: true,
-		Turbo:        true,
+		Prompt:               "Inspect repo",
+		Project:              "demo-proj",
+		NewProject:           true,
+		RemoteAgent:          true,
+		Model:                "gemini-4-neon-medium",
+		Effort:               "medium",
+		ContinueLast:         true,
+		Sandbox:              true,
+		DisableSlashCommands: true,
+		JSONSchema:           `{"type":"object"}`,
+		Turbo:                true,
 	}, []string{"/tmp/extra"}, 120*time.Second)
 	if err != nil {
 		t.Fatalf("BuildRunArgs failed: %v", err)
@@ -32,7 +37,20 @@ func TestBuildRunArgsAndTurboGate(t *testing.T) {
 	if mode != "plan" {
 		t.Fatalf("expected mode plan, got %q", mode)
 	}
-	for _, want := range []string{"-p", "Inspect repo", "--output-format", "json", "--mode", "plan", "--project", "demo-proj", "-c", "--add-dir", "/tmp/extra", "--print-timeout", "120s", "--dangerously-skip-permissions"} {
+	for _, want := range []string{
+		"-p", "Inspect repo",
+		"--output-format", "json",
+		"--mode", "plan",
+		"--new-project",
+		"--remote-agent",
+		"-c",
+		"--add-dir", "/tmp/extra",
+		"--sandbox",
+		"--disable-slash-commands",
+		"--json-schema", `{"type":"object"}`,
+		"--print-timeout", "120s",
+		"--dangerously-skip-permissions",
+	} {
 		if !slices.Contains(args, want) {
 			t.Fatalf("missing arg %q in %v", want, args)
 		}

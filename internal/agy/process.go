@@ -265,8 +265,59 @@ func (m *Manager) CLIControl(ctx context.Context, req ControlRequest) (ControlRe
 	return res, nil
 }
 
+// UsageOutput captures parsed and raw `agy usage --json` output.
+type UsageOutput struct {
+	ExitCode   int    `json:"exit_code"`
+	Data       any    `json:"data,omitempty"`
+	Stdout     string `json:"stdout"`
+	Stderr     string `json:"stderr,omitempty"`
+	DurationMs int64  `json:"duration_ms"`
+	Error      string `json:"error,omitempty"`
+}
+
+// UpdateOutput captures `agy update` results.
+type UpdateOutput struct {
+	VersionBefore string `json:"version_before,omitempty"`
+	VersionAfter  string `json:"version_after,omitempty"`
+	ExitCode      int    `json:"exit_code"`
+	Stdout        string `json:"stdout"`
+	Stderr        string `json:"stderr,omitempty"`
+	DurationMs    int64  `json:"duration_ms"`
+	Error         string `json:"error,omitempty"`
+}
+
+// ConversationMaintainRequest configures `agy conversations clean|compact`.
+type ConversationMaintainRequest struct {
+	Action        string   `json:"action"`                    // clean | compact
+	Workdir       string   `json:"workdir,omitempty"`
+	IDs           []string `json:"ids,omitempty"`
+	DryRun        bool     `json:"dry_run,omitempty"`
+	OlderThan     string   `json:"older_than,omitempty"`      // clean: e.g. 30d, 2w, 24h
+	MinSize       string   `json:"min_size,omitempty"`        // clean: e.g. 50MB, 1GB
+	KeepRecent    int      `json:"keep_recent,omitempty"`     // clean
+	Undo          bool     `json:"undo,omitempty"`            // compact
+	DeleteBackups bool     `json:"delete_backups,omitempty"`  // compact
+}
+
+// MCPManageRequest configures `agy mcp list|add|remove|enable|disable`.
+type MCPManageRequest struct {
+	Action       string   `json:"action"`                  // list | add | remove | enable | disable
+	Name         string   `json:"name,omitempty"`
+	Type         string   `json:"type,omitempty"`          // stdio | http (for add)
+	CommandOrURL string   `json:"command_or_url,omitempty"`
+	Args         []string `json:"args,omitempty"`
+	Env          []string `json:"env,omitempty"`           // KEY=VALUE
+	Headers      []string `json:"headers,omitempty"`       // Key: Value
+}
+
+// PluginManageRequest configures `agy plugin list|install|uninstall|enable|disable`.
+type PluginManageRequest struct {
+	Action string `json:"action"`           // list | install | uninstall | enable | disable
+	Target string `json:"target,omitempty"` // plugin name or plugin[@marketplace]
+}
+
 // ListConversations runs `agy conversations list` in the validated workdir (or default).
-func (m *Manager) ListConversations(ctx context.Context, workdir, project string) (SimpleOutput, error) {
+func (m *Manager) ListConversations(ctx context.Context, workdir string, limit int, sortBy string) (SimpleOutput, error) {
 	bin, err := m.ResolveBin()
 	if err != nil {
 		return SimpleOutput{}, err
@@ -275,14 +326,237 @@ func (m *Manager) ListConversations(ctx context.Context, workdir, project string
 	if err != nil {
 		return SimpleOutput{}, err
 	}
-	if err := validateSafeArg("project", project); err != nil {
-		return SimpleOutput{}, err
-	}
 	args := []string{"conversations", "list"}
-	if strings.TrimSpace(project) != "" {
-		args = append(args, "--project", strings.TrimSpace(project))
+	if limit > 0 {
+		if limit > 500 {
+			limit = 500
+		}
+		args = append(args, "--limit", strconv.Itoa(limit))
+	}
+	sortBy = strings.ToLower(strings.TrimSpace(sortBy))
+	if sortBy != "" {
+		if sortBy != "age" && sortBy != "size" {
+			return SimpleOutput{}, fmt.Errorf("invalid sort %q: must be age or size", sortBy)
+		}
+		args = append(args, "--sort", sortBy)
 	}
 	return m.runSimple(ctx, bin, dir, 15*time.Second, args...), nil
+}
+
+// MaintainConversations runs `agy conversations clean` or `agy conversations compact`.
+func (m *Manager) MaintainConversations(ctx context.Context, req ConversationMaintainRequest) (SimpleOutput, error) {
+	bin, err := m.ResolveBin()
+	if err != nil {
+		return SimpleOutput{}, err
+	}
+	dir, err := m.ValidateDir(req.Workdir)
+	if err != nil {
+		return SimpleOutput{}, err
+	}
+	action := strings.ToLower(strings.TrimSpace(req.Action))
+	if action != "clean" && action != "compact" {
+		return SimpleOutput{}, fmt.Errorf("invalid action %q: must be clean or compact", req.Action)
+	}
+
+	args := []string{"conversations", action}
+	if req.DryRun {
+		args = append(args, "--dry-run")
+	} else {
+		args = append(args, "--yes")
+	}
+
+	if action == "clean" {
+		if err := validateSafeArg("older_than", req.OlderThan); err != nil {
+			return SimpleOutput{}, err
+		}
+		if err := validateSafeArg("min_size", req.MinSize); err != nil {
+			return SimpleOutput{}, err
+		}
+		if strings.TrimSpace(req.OlderThan) != "" {
+			args = append(args, "--older-than", strings.TrimSpace(req.OlderThan))
+		}
+		if strings.TrimSpace(req.MinSize) != "" {
+			args = append(args, "--min-size", strings.TrimSpace(req.MinSize))
+		}
+		if req.KeepRecent > 0 {
+			args = append(args, "--keep-recent", strconv.Itoa(req.KeepRecent))
+		}
+	} else {
+		if req.Undo {
+			args = append(args, "--undo")
+		}
+		if req.DeleteBackups {
+			args = append(args, "--delete-backups")
+		}
+	}
+
+	for _, id := range req.IDs {
+		id = strings.TrimSpace(id)
+		if id == "" {
+			continue
+		}
+		if err := validateSafeArg("conversation_id", id); err != nil {
+			return SimpleOutput{}, err
+		}
+		args = append(args, id)
+	}
+
+	return m.runSimple(ctx, bin, dir, 60*time.Second, args...), nil
+}
+
+// Usage runs `agy usage --json`.
+func (m *Manager) Usage(ctx context.Context) (UsageOutput, error) {
+	bin, err := m.ResolveBin()
+	if err != nil {
+		return UsageOutput{}, err
+	}
+	res := m.runSimple(ctx, bin, "", 20*time.Second, "usage", "--json")
+	out := UsageOutput{
+		ExitCode:   res.ExitCode,
+		Stdout:     res.Stdout,
+		Stderr:     res.Stderr,
+		DurationMs: res.DurationMs,
+		Error:      res.Error,
+	}
+	if trimmed := strings.TrimSpace(res.Stdout); trimmed != "" {
+		var parsed any
+		if jsonErr := json.Unmarshal([]byte(trimmed), &parsed); jsonErr == nil {
+			out.Data = parsed
+		}
+	}
+	return out, nil
+}
+
+// UpdateCLI runs `agy update` and compares versions before and after.
+func (m *Manager) UpdateCLI(ctx context.Context) (UpdateOutput, error) {
+	bin, err := m.ResolveBin()
+	if err != nil {
+		return UpdateOutput{}, err
+	}
+	before := strings.TrimSpace(m.runSimple(ctx, bin, "", 8*time.Second, "--version").Stdout)
+	res := m.runSimple(ctx, bin, "", 180*time.Second, "update")
+	after := strings.TrimSpace(m.runSimple(ctx, bin, "", 8*time.Second, "--version").Stdout)
+	return UpdateOutput{
+		VersionBefore: before,
+		VersionAfter:  after,
+		ExitCode:      res.ExitCode,
+		Stdout:        res.Stdout,
+		Stderr:        res.Stderr,
+		DurationMs:    res.DurationMs,
+		Error:         res.Error,
+	}, nil
+}
+
+// Changelog runs `agy changelog` and returns up to maxLines lines (default 200).
+func (m *Manager) Changelog(ctx context.Context, maxLines int) (SimpleOutput, error) {
+	bin, err := m.ResolveBin()
+	if err != nil {
+		return SimpleOutput{}, err
+	}
+	res := m.runSimple(ctx, bin, "", 15*time.Second, "changelog")
+	if maxLines <= 0 {
+		maxLines = 200
+	}
+	if res.Stdout != "" {
+		lines := strings.Split(res.Stdout, "\n")
+		if len(lines) > maxLines {
+			res.Stdout = strings.Join(lines[:maxLines], "\n") + fmt.Sprintf("\n... (%d more lines truncated)", len(lines)-maxLines)
+		}
+	}
+	return res, nil
+}
+
+// ManageMCP runs `agy mcp <list|add|remove|enable|disable>`.
+func (m *Manager) ManageMCP(ctx context.Context, req MCPManageRequest) (SimpleOutput, error) {
+	bin, err := m.ResolveBin()
+	if err != nil {
+		return SimpleOutput{}, err
+	}
+	action := strings.ToLower(strings.TrimSpace(req.Action))
+	switch action {
+	case "list":
+		return m.runSimple(ctx, bin, "", 15*time.Second, "mcp", "list"), nil
+	case "remove", "enable", "disable":
+		if strings.TrimSpace(req.Name) == "" {
+			return SimpleOutput{}, fmt.Errorf("name is required for action %q", action)
+		}
+		if err := validateSafeArg("name", req.Name); err != nil {
+			return SimpleOutput{}, err
+		}
+		return m.runSimple(ctx, bin, "", 15*time.Second, "mcp", action, strings.TrimSpace(req.Name)), nil
+	case "add":
+		if strings.TrimSpace(req.Name) == "" || strings.TrimSpace(req.CommandOrURL) == "" {
+			return SimpleOutput{}, fmt.Errorf("name and command_or_url are required for mcp add")
+		}
+		if err := validateSafeArg("name", req.Name); err != nil {
+			return SimpleOutput{}, err
+		}
+		if err := validateSafeArg("command_or_url", req.CommandOrURL); err != nil {
+			return SimpleOutput{}, err
+		}
+		args := []string{"mcp", "add"}
+		if t := strings.ToLower(strings.TrimSpace(req.Type)); t != "" {
+			if t != "stdio" && t != "http" {
+				return SimpleOutput{}, fmt.Errorf("invalid type %q: must be stdio or http", req.Type)
+			}
+			args = append(args, "--type", t)
+		}
+		for _, env := range req.Env {
+			env = strings.TrimSpace(env)
+			if env == "" {
+				continue
+			}
+			if !strings.Contains(env, "=") || strings.ContainsAny(env, "\r\n") {
+				return SimpleOutput{}, fmt.Errorf("invalid env entry %q: expected KEY=value", env)
+			}
+			args = append(args, "--env", env)
+		}
+		for _, h := range req.Headers {
+			h = strings.TrimSpace(h)
+			if h == "" {
+				continue
+			}
+			if !strings.Contains(h, ":") || strings.ContainsAny(h, "\r\n") {
+				return SimpleOutput{}, fmt.Errorf("invalid header entry %q: expected Key: Value", h)
+			}
+			args = append(args, "--header", h)
+		}
+		args = append(args, strings.TrimSpace(req.Name), strings.TrimSpace(req.CommandOrURL))
+		if len(req.Args) > 0 {
+			args = append(args, "--")
+			args = append(args, req.Args...)
+		}
+		return m.runSimple(ctx, bin, "", 15*time.Second, args...), nil
+	default:
+		return SimpleOutput{}, fmt.Errorf("invalid action %q: must be list, add, remove, enable, or disable", req.Action)
+	}
+}
+
+// ManagePlugin runs `agy plugin <list|install|uninstall|enable|disable>`.
+func (m *Manager) ManagePlugin(ctx context.Context, req PluginManageRequest) (SimpleOutput, error) {
+	bin, err := m.ResolveBin()
+	if err != nil {
+		return SimpleOutput{}, err
+	}
+	action := strings.ToLower(strings.TrimSpace(req.Action))
+	switch action {
+	case "list":
+		return m.runSimple(ctx, bin, "", 15*time.Second, "plugin", "list", "--json"), nil
+	case "install", "uninstall", "enable", "disable":
+		if strings.TrimSpace(req.Target) == "" {
+			return SimpleOutput{}, fmt.Errorf("target is required for plugin %s", action)
+		}
+		if err := validateSafeArg("target", req.Target); err != nil {
+			return SimpleOutput{}, err
+		}
+		timeout := 20 * time.Second
+		if action == "install" {
+			timeout = 90 * time.Second
+		}
+		return m.runSimple(ctx, bin, "", timeout, "plugin", action, strings.TrimSpace(req.Target)), nil
+	default:
+		return SimpleOutput{}, fmt.Errorf("invalid action %q: must be list, install, uninstall, enable, or disable", req.Action)
+	}
 }
 
 // ListModels runs `agy models`.

@@ -41,20 +41,25 @@ var (
 
 // RunRequest describes an agy -p invocation.
 type RunRequest struct {
-	Prompt         string   `json:"prompt"`
-	Workdir        string   `json:"workdir,omitempty"`
-	Project        string   `json:"project,omitempty"`
-	ConversationID string   `json:"conversation_id,omitempty"`
-	ContinueLast   bool     `json:"continue_last,omitempty"`
-	Model          string   `json:"model,omitempty"`
-	Effort         string   `json:"effort,omitempty"`
-	Agent          string   `json:"agent,omitempty"`
-	Mode           string   `json:"mode,omitempty"`
-	Turbo          bool     `json:"turbo,omitempty"`
-	AddDirs        []string `json:"add_dirs,omitempty"`
-	TimeoutSec     int      `json:"timeout_sec,omitempty"`
-	SyncWaitSec    *int     `json:"sync_wait_sec,omitempty"`
-	Async          bool     `json:"async,omitempty"`
+	Prompt               string   `json:"prompt"`
+	Workdir              string   `json:"workdir,omitempty"`
+	Project              string   `json:"project,omitempty"`
+	NewProject           bool     `json:"new_project,omitempty"`
+	RemoteAgent          bool     `json:"remote_agent,omitempty"`
+	ConversationID       string   `json:"conversation_id,omitempty"`
+	ContinueLast         bool     `json:"continue_last,omitempty"`
+	Model                string   `json:"model,omitempty"`
+	Effort               string   `json:"effort,omitempty"`
+	Agent                string   `json:"agent,omitempty"`
+	Mode                 string   `json:"mode,omitempty"`
+	Sandbox              bool     `json:"sandbox,omitempty"`
+	Turbo                bool     `json:"turbo,omitempty"`
+	DisableSlashCommands bool     `json:"disable_slash_commands,omitempty"`
+	JSONSchema           string   `json:"json_schema,omitempty"`
+	AddDirs              []string `json:"add_dirs,omitempty"`
+	TimeoutSec           int      `json:"timeout_sec,omitempty"`
+	SyncWaitSec          *int     `json:"sync_wait_sec,omitempty"`
+	Async                bool     `json:"async,omitempty"`
 }
 
 // TaskStatus captures the state and output of an agy_run task.
@@ -256,6 +261,9 @@ func (m *Manager) BuildRunArgs(req RunRequest, resolvedAddDirs []string, timeout
 	if err := validateSafeArg("agent", req.Agent); err != nil {
 		return nil, "", err
 	}
+	if err := validateSafeArg("json_schema", req.JSONSchema); err != nil {
+		return nil, "", err
+	}
 
 	args := []string{
 		"-p", prompt,
@@ -273,8 +281,13 @@ func (m *Manager) BuildRunArgs(req RunRequest, resolvedAddDirs []string, timeout
 	if strings.TrimSpace(req.Agent) != "" {
 		args = append(args, "--agent", strings.TrimSpace(req.Agent))
 	}
-	if strings.TrimSpace(req.Project) != "" {
+	if req.NewProject {
+		args = append(args, "--new-project")
+	} else if strings.TrimSpace(req.Project) != "" {
 		args = append(args, "--project", strings.TrimSpace(req.Project))
+	}
+	if req.RemoteAgent {
+		args = append(args, "--remote-agent")
 	}
 	if strings.TrimSpace(req.ConversationID) != "" {
 		args = append(args, "--conversation", strings.TrimSpace(req.ConversationID))
@@ -283,6 +296,15 @@ func (m *Manager) BuildRunArgs(req RunRequest, resolvedAddDirs []string, timeout
 	}
 	for _, d := range resolvedAddDirs {
 		args = append(args, "--add-dir", d)
+	}
+	if req.Sandbox {
+		args = append(args, "--sandbox")
+	}
+	if req.DisableSlashCommands {
+		args = append(args, "--disable-slash-commands")
+	}
+	if strings.TrimSpace(req.JSONSchema) != "" {
+		args = append(args, "--json-schema", strings.TrimSpace(req.JSONSchema))
 	}
 	if timeout > 0 {
 		args = append(args, "--print-timeout", fmt.Sprintf("%ds", int(timeout.Seconds())))

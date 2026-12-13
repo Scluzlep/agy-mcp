@@ -19,6 +19,7 @@ type Config struct {
 	MCPBearerToken           string
 
 	AgyBin             string
+	AgyConfigDir       string
 	AgyProxy           string
 	AgyNoProxy         string
 	DefaultWorkdir     string
@@ -60,6 +61,7 @@ func Load(envFile string) (Config, error) {
 		MCPBearerToken:           strings.TrimSpace(os.Getenv("MCP_BEARER_TOKEN")),
 
 		AgyBin:             envOrDefault("AGY_BIN", "agy"),
+		AgyConfigDir:       strings.TrimSpace(os.Getenv("AGY_CONFIG_DIR")),
 		AgyProxy:           strings.TrimSpace(os.Getenv("AGY_PROXY")),
 		AgyNoProxy:         envOrDefault("AGY_NO_PROXY", "localhost,127.0.0.1,::1"),
 		DefaultWorkdir:     strings.TrimSpace(os.Getenv("AGY_DEFAULT_WORKDIR")),
