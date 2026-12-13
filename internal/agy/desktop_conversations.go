@@ -409,14 +409,20 @@ func tableColumns(ctx context.Context, db *sql.DB, table string) ([]string, erro
 	return cols, rows.Err()
 }
 
+func sqliteFileURI(path string) string {
+	slash := filepath.ToSlash(filepath.Clean(path))
+	if !strings.HasPrefix(slash, "/") {
+		slash = "/" + slash
+	}
+	return "file://" + (&url.URL{Path: slash}).EscapedPath()
+}
+
 func sqliteReadOnlyDSN(path string) string {
-	u := url.URL{Scheme: "file", Path: filepath.ToSlash(path)}
-	return u.String() + "?mode=ro&_pragma=busy_timeout(3000)"
+	return sqliteFileURI(path) + "?mode=ro&_pragma=busy_timeout(3000)"
 }
 
 func sqliteReadWriteDSN(path string) string {
-	u := url.URL{Scheme: "file", Path: filepath.ToSlash(path)}
-	return u.String() + "?_pragma=busy_timeout(3000)"
+	return sqliteFileURI(path) + "?_pragma=busy_timeout(3000)"
 }
 
 func decodeWorkspaceURIs(raw string) []string {
